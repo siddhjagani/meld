@@ -24,3 +24,8 @@ tempfile = "3"
 [profile.release]
 lto = true
 strip = true
+
+# meld stays the root package; guise (account switching) and mise (one
+# command for both) live beside it and share one Cargo.lock and target/.
+[workspace]
+members = [".", "guise", "mise"]

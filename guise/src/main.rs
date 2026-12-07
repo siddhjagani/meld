@@ -5,12 +5,7 @@
 //! and you switch by opening the one you want. Local-only; guise never reads,
 //! copies, or decrypts session data — Claude owns each profile directory.
 
-mod account;
-mod app;
-mod cli;
-mod config;
-mod doctor;
-mod paths;
+use guise::cli;
 
 fn main() {
     let argv: Vec<String> = std::env::args().collect();

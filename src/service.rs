@@ -1,6 +1,7 @@
 //! Run `meld watch` in the background: started at login, restarted if it
 //! exits, no terminal needed. A LaunchAgent on macOS; on Windows a per-user
-//! login entry (see the `windows` module).
+//! login entry (see the `windows` module); on Linux a systemd user service
+//! (see the `linux` module).
 
 use crate::config::{home_dir, Config};
 use crate::errors::Result;
@@ -38,7 +39,7 @@ fn domain() -> String {
 
 fn ensure_macos() -> Result<()> {
     if !cfg!(target_os = "macos") {
-        anyhow::bail!("the background service is only available on macOS and Windows — run `meld watch` instead");
+        anyhow::bail!("the background service is only available on macOS, Windows and Linux (systemd) — run `meld watch` instead");
     }
     Ok(())
 }
@@ -59,6 +60,9 @@ fn xml_escape(s: &str) -> String {
 pub fn install(cfg: &Config) -> Result<()> {
     if cfg!(windows) {
         return windows::install(cfg);
+    }
+    if cfg!(target_os = "linux") {
+        return linux::install(cfg);
     }
     ensure_macos()?;
     let exe = exe_path()?;
@@ -131,6 +135,9 @@ pub fn uninstall(cfg: &Config) -> Result<()> {
     if cfg!(windows) {
         return windows::uninstall(cfg);
     }
+    if cfg!(target_os = "linux") {
+        return linux::uninstall(cfg);
+    }
     ensure_macos()?;
     let _ = Command::new("launchctl")
         .args(["bootout", &format!("{}/{LABEL}", domain())])
@@ -147,6 +154,9 @@ pub fn uninstall(cfg: &Config) -> Result<()> {
 pub fn status(cfg: &Config) -> Result<()> {
     if cfg!(windows) {
         return windows::status(cfg);
+    }
+    if cfg!(target_os = "linux") {
+        return linux::status(cfg);
     }
     ensure_macos()?;
     let installed = plist_path().exists();
@@ -174,7 +184,118 @@ pub fn run(cfg: &Config) -> Result<()> {
     windows::run(cfg)
 }
 
+pub use linux::render_unit;
 pub use windows::render_login_command;
+
+/// Linux: a systemd *user* service (`~/.config/systemd/user/meld.service`)
+/// runs `meld watch` at login and restarts it if it exits, logging to
+/// `~/.meld/meld.log`. No root needed. Not cfg-gated so it stays compiled and
+/// tested everywhere.
+mod linux {
+    use super::*;
+
+    const UNIT: &str = "meld.service";
+
+    fn unit_path() -> PathBuf {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home_dir().join(".config"));
+        base.join("systemd").join("user").join(UNIT)
+    }
+
+    fn log_path(cfg: &Config) -> PathBuf {
+        cfg.state_dir.join("meld.log")
+    }
+
+    /// systemd quotes arguments with double quotes; escape what would end them.
+    fn quote(p: &Path) -> String {
+        format!("\"{}\"", p.display().to_string().replace('\\', "\\\\").replace('"', "\\\""))
+    }
+
+    /// The unit file for `meld watch`.
+    pub fn render_unit(exe: &Path, log: &Path) -> String {
+        let exe = quote(exe);
+        let log = log.display();
+        [
+            "[Unit]".to_string(),
+            "Description=meld: keep Claude Code chats in sync across accounts".into(),
+            String::new(),
+            "[Service]".into(),
+            format!("ExecStart={exe} watch"),
+            "Restart=always".into(),
+            "RestartSec=30".into(),
+            format!("StandardOutput=append:{log}"),
+            format!("StandardError=append:{log}"),
+            String::new(),
+            "[Install]".into(),
+            "WantedBy=default.target".into(),
+            String::new(),
+        ]
+        .join("\n")
+    }
+
+    fn systemctl(args: &[&str]) -> Result<std::process::Output> {
+        Command::new("systemctl")
+            .arg("--user")
+            .args(args)
+            .output()
+            .context("running systemctl --user (is systemd available?)")
+    }
+
+    pub fn install(cfg: &Config) -> Result<()> {
+        let exe = exe_path()?;
+        std::fs::create_dir_all(&cfg.state_dir)?;
+        let path = unit_path();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, render_unit(&exe, &log_path(cfg)))
+            .with_context(|| format!("writing {}", path.display()))?;
+        systemctl(&["daemon-reload"])?;
+        let out = systemctl(&["enable", UNIT])?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "systemctl --user enable failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        // Restart so a reinstall picks up a new binary path.
+        let out = systemctl(&["restart", UNIT])?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "systemctl --user restart failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        logging::info("Background sync is on. It starts at login and keeps every account in sync.");
+        logging::info(&format!("Log: {}", log_path(cfg).display()));
+        Ok(())
+    }
+
+    pub fn uninstall(_cfg: &Config) -> Result<()> {
+        let _ = systemctl(&["disable", "--now", UNIT]);
+        let path = unit_path();
+        if path.exists() {
+            std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+        }
+        let _ = systemctl(&["daemon-reload"]);
+        logging::info("Background sync is off.");
+        Ok(())
+    }
+
+    pub fn status(cfg: &Config) -> Result<()> {
+        let installed = unit_path().exists();
+        let active = systemctl(&["is-active", UNIT]).is_ok_and(|o| o.status.success());
+        match (installed, active) {
+            (true, true) => println!("Background sync is running."),
+            (true, false) => println!("Background sync is installed but not running right now (see the log, or `systemctl --user status meld`)."),
+            (false, _) => println!("Background sync is off. Turn it on with `meld service install`."),
+        }
+        println!("Log: {}", log_path(cfg).display());
+        Ok(())
+    }
+}
 
 /// Windows: `HKCU\...\Run` starts `conhost --headless meld service run` at
 /// sign-in. Headless conhost gives meld a console without a window (Task

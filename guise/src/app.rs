@@ -468,23 +468,108 @@ mod win {
 }
 
 // ---------------------------------------------------------------------------
+// Linux implementation
+//
+// Claude Desktop on Linux is a community Electron build (e.g. the
+// `claude-desktop` package). Electron honours `--user-data-dir` the same way
+// as on macOS/Windows, so the per-account model carries over unchanged.
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "linux")]
+fn platform_launch(app_exe: &Path, data_dir: &Path) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    unsafe extern "C" {
+        fn setsid() -> i32;
+    }
+
+    let mut cmd = Command::new(app_exe);
+    cmd.arg(format!("--user-data-dir={}", data_dir.display()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // New session: the window outlives this terminal and ignores its Ctrl-C
+    // and hang-up, like `open -n` on macOS.
+    unsafe {
+        cmd.pre_exec(|| {
+            setsid();
+            Ok(())
+        });
+    }
+    cmd.spawn()
+        .with_context(|| format!("launching {}", app_exe.display()))?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn platform_activate(app_exe: &Path, data_dir: &Path) -> Result<()> {
+    // Electron's single-instance lock is per userData dir: a second launch
+    // against the same dir hands over to the running instance, which raises
+    // its window, then exits.
+    platform_launch(app_exe, data_dir)
+}
+
+#[cfg(target_os = "linux")]
+fn platform_stop(pid: u32, force: bool) {
+    let signal = if force { "-KILL" } else { "-TERM" };
+    let _ = Command::new("kill")
+        .arg(signal)
+        .arg(pid.to_string())
+        .output();
+}
+
+/// PIDs whose argv carries exactly `--user-data-dir=<data_dir>`, from
+/// `/proc/<pid>/cmdline` (NUL-separated, so paths with spaces match exactly).
+#[cfg(target_os = "linux")]
+fn platform_pids(data_dir: &Path) -> Result<Vec<u32>> {
+    let needle = format!("--user-data-dir={}", data_dir.display());
+    let me = std::process::id();
+    let mut pids = Vec::new();
+    for entry in std::fs::read_dir("/proc").context("reading /proc")? {
+        let Ok(entry) = entry else { continue };
+        let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else {
+            continue;
+        };
+        if pid == me {
+            continue;
+        }
+        let Ok(raw) = std::fs::read(entry.path().join("cmdline")) else {
+            continue; // exited meanwhile, or not ours to read
+        };
+        if linux_argv_has(&raw, &needle) {
+            pids.push(pid);
+        }
+    }
+    Ok(pids)
+}
+
+/// Does a NUL-separated `/proc/<pid>/cmdline` hold `needle` as a whole argument?
+#[cfg(any(target_os = "linux", test))]
+fn linux_argv_has(cmdline: &[u8], needle: &str) -> bool {
+    cmdline
+        .split(|&b| b == 0)
+        .any(|arg| arg == needle.as_bytes())
+}
+
+// ---------------------------------------------------------------------------
 // Unsupported platforms
 // ---------------------------------------------------------------------------
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn platform_launch(_app: &Path, _data_dir: &Path) -> Result<()> {
     Err(anyhow!("guise is not supported on this platform"))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn platform_activate(_app: &Path, _data_dir: &Path) -> Result<()> {
     Err(anyhow!("guise is not supported on this platform"))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn platform_stop(_pid: u32, _force: bool) {}
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn platform_pids(_data_dir: &Path) -> Result<Vec<u32>> {
     Err(anyhow!("guise is not supported on this platform"))
 }
@@ -492,6 +577,20 @@ fn platform_pids(_data_dir: &Path) -> Result<Vec<u32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_argv_matches_whole_arguments_only() {
+        let needle = "--user-data-dir=/home/u/.config/guise/accounts/1-work/data";
+        let argv = b"/usr/bin/claude-desktop --user-data-dir=/home/u/.config/guise/accounts/1-work/data ";
+        assert!(linux_argv_has(argv, needle));
+        // A longer path that merely starts with the needle is another account.
+        let other = b"/usr/bin/claude-desktop --user-data-dir=/home/u/.config/guise/accounts/1-work/data2 ";
+        assert!(!linux_argv_has(other, needle));
+        // Spaces in the path are part of one argument, not separators.
+        let spaced = "--user-data-dir=/home/a b/data";
+        assert!(linux_argv_has(b"claude --user-data-dir=/home/a b/data ", spaced));
+        assert!(!linux_argv_has(b"", needle));
+    }
 
     #[test]
     fn splits_windows_command_lines() {

@@ -15,9 +15,38 @@ fn default_app_path(home: &Path) -> PathBuf {
     if cfg!(target_os = "windows") {
         let local = env_dir("LOCALAPPDATA").unwrap_or_else(|| home.join("AppData").join("Local"));
         first_existing(windows_app_candidates(&local))
+    } else if cfg!(target_os = "linux") {
+        first_existing(linux_app_candidates(home, std::env::var_os("PATH")))
     } else {
         PathBuf::from("/Applications/Claude.app")
     }
+}
+
+/// Claude Desktop's possible Linux locations, most likely first. There is no
+/// official Linux build; community packages install a `claude-desktop`
+/// launcher (never `claude`, which is the Claude Code CLI). `PATH` is searched
+/// first, then the usual install prefixes.
+fn linux_app_candidates(home: &Path, path_var: Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    const NAMES: [&str; 2] = ["claude-desktop", "Claude"];
+    let mut found: Vec<PathBuf> = path_var
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|dir| NAMES.iter().map(move |n| dir.join(n)))
+        .collect();
+    found.extend([
+        PathBuf::from("/usr/bin/claude-desktop"),
+        PathBuf::from("/usr/local/bin/claude-desktop"),
+        home.join(".local").join("bin").join("claude-desktop"),
+        PathBuf::from("/opt/Claude/claude-desktop"),
+        PathBuf::from("/opt/claude-desktop/claude-desktop"),
+    ]);
+    // The first fallback is what a "not found" message names.
+    let usual = PathBuf::from("/usr/bin/claude-desktop");
+    if found.iter().all(|p| !exists(p)) {
+        return vec![usual];
+    }
+    found
 }
 
 /// A directory named by an environment variable, if it is set.
@@ -140,6 +169,12 @@ impl Paths {
                 .join("Application Support")
                 .join("Claude")
                 .join("claude-code-sessions")
+        } else if cfg!(target_os = "linux") {
+            // Electron's userData on Linux, and meld's default there.
+            self.home
+                .join(".config")
+                .join("Claude")
+                .join("claude-code-sessions")
         } else {
             self.guise_root.join("claude-code-sessions")
         }
@@ -252,5 +287,24 @@ mod tests {
         touch(&alias);
         assert_eq!(first_existing(candidates), alias);
         let _ = std::fs::remove_dir_all(&local);
+    }
+
+    #[test]
+    fn linux_app_detection_searches_path_first() {
+        let root = std::env::temp_dir().join(format!("guise-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bin = root.join("bin");
+        let home = root.join("home");
+
+        // Nothing installed: name the usual package location.
+        let none = linux_app_candidates(&home, Some(bin.clone().into_os_string()));
+        assert_eq!(first_existing(none), PathBuf::from("/usr/bin/claude-desktop"));
+
+        // A launcher on PATH is found.
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude-desktop"), "").unwrap();
+        let found = linux_app_candidates(&home, Some(bin.clone().into_os_string()));
+        assert_eq!(first_existing(found), bin.join("claude-desktop"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

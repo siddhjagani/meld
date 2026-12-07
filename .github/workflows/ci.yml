@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, ujwal]
   pull_request:
 
 jobs:
@@ -9,9 +9,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, windows-latest]
+        runner: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test
+      # meld, guise and mise: every crate in the workspace.
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --locked
+      - name: Smoke-test the binaries
+        shell: bash
+        run: |
+          for bin in meld guise mise; do ./target/debug/$bin --version; done
+          ./target/debug/mise --help
+          ./target/debug/mise guise --version
+          ./target/debug/mise meld --version
+      # Keep the built binaries for a week, to try them on a real machine.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/debug/meld
+            target/debug/guise
+            target/debug/mise
+            target/debug/meld.exe
+            target/debug/guise.exe
+            target/debug/mise.exe
+          if-no-files-found: ignore
+          retention-days: 7

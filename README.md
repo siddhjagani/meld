@@ -23,6 +23,11 @@ Every conversation reaches every organization of every account: personal,
 team, Max or any other plan, in any login. Start a chat on a team plan, hit
 its limit, and carry on in your Max account.
 
+> **New: mise.** This repository also includes [guise](guise/) (each account
+> in its own window, all logged in at once) and **[mise](mise/)**, which runs
+> both with one command: `mise work` syncs your chats, then opens your work
+> account. Windows, macOS and Linux. See [mise/README.md](mise/README.md).
+
 ## Install
 
 Recommended:

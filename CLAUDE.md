@@ -39,6 +39,13 @@ Read `context.md` first for current state and decisions.
 
 ## Structure
 
+- Cargo workspace: meld is the root package; `guise/` (account switching,
+  its own `CLAUDE.md`) and `mise/` (one CLI over both libraries) are members.
+  `meld` and `guise` keep their own binaries and CLIs unchanged; their
+  command logic lives in the libraries (`src/commands.rs`, `guise/src/cli.rs`)
+  so `mise` can call it directly. `cargo test --workspace` runs all three.
+- Linux: `service` installs a systemd user unit (`meld.service`) running
+  `meld watch`; guise launches a community `claude-desktop` build.
 - `src/lib.rs` re-exports all modules so `tests/` can use them.
 - Layout is `<account>/<organization>/local_<chat>.json` — one account
   (login) can nest more than one organization folder. `discover` only sees

@@ -1,0 +1,18 @@
+[package]
+name = "mise"
+version = "0.1.0"
+edition = "2021"
+description = "One command for all your Claude Desktop accounts: open them side by side (guise) with one shared chat history (meld)."
+license = "MIT"
+keywords = ["claude", "anthropic", "account-switcher", "sync", "cli"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "mise"
+path = "src/main.rs"
+
+[dependencies]
+guise = { path = "../guise" }
+meld = { path = ".." }
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"

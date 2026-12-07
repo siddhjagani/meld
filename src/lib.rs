@@ -15,3 +15,4 @@ pub mod scan;
 pub mod service;
 pub mod sync;
 pub mod watch;
+pub mod commands;

@@ -29,9 +29,3 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Threading",
 ] }
-
-[profile.release]
-strip = true
-lto = true
-opt-level = "z"
-codegen-units = 1

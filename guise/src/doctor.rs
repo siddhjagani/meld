@@ -70,12 +70,7 @@ pub fn run(paths: &Paths) -> Result<Report> {
     });
 
     let cfg = ToolConfig::load(paths).unwrap_or_default();
-    let sessions_target = if let Some(r) = &cfg.code_sessions_root {
-        std::path::PathBuf::from(r)
-    } else {
-        account::meld_sessions_root(&paths.meld_config())
-            .unwrap_or_else(|| paths.default_code_sessions_root())
-    };
+    let sessions_target = crate::cli::code_sessions_target(paths, &cfg);
     checks.push(Check {
         name: "meld chat sharing".into(),
         ok: true,

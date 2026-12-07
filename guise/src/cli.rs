@@ -123,7 +123,7 @@ fn run(paths: &Paths, command: Commands) -> Result<()> {
 
 /// Where the shared `claude-code-sessions` folder lives: explicit override,
 /// else meld's configured root, else Claude's standard location.
-fn code_sessions_target(paths: &Paths, cfg: &ToolConfig) -> std::path::PathBuf {
+pub fn code_sessions_target(paths: &Paths, cfg: &ToolConfig) -> std::path::PathBuf {
     if let Some(r) = &cfg.code_sessions_root {
         return std::path::PathBuf::from(r);
     }

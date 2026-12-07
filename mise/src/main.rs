@@ -413,11 +413,10 @@ fn doctor() -> Result<()> {
 
     println!("\n== Connected ==");
     let gcfg = ToolConfig::load(&paths).unwrap_or_default();
-    let same_folder = gcfg
-        .code_sessions_root
-        .as_deref()
-        .map(|r| PathBuf::from(r) == mcfg.sessions_root)
-        .unwrap_or(false);
+    // The folder guise actually links accounts into (its setting, else meld's,
+    // else Claude's default), not only an explicit setting.
+    let guise_root = guise::cli::code_sessions_target(&paths, &gcfg);
+    let same_folder = same_path(&guise_root, &mcfg.sessions_root);
     if gcfg.sharing() && same_folder {
         println!("✓ Accounts and chat sync use the same folder");
     } else if gcfg.sharing() {
@@ -436,9 +435,28 @@ fn doctor() -> Result<()> {
     }
 }
 
+/// Do two paths name the same folder? Resolves links and `..` when both
+/// exist; otherwise compares them as written.
+fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_path_sees_through_dot_dot() {
+        let dir = std::env::temp_dir();
+        let roundabout = dir.join("mise-nope").join("..");
+        std::fs::create_dir_all(dir.join("mise-nope")).unwrap();
+        assert!(same_path(&dir, &roundabout));
+        assert!(!same_path(&dir, &dir.join("mise-nope")));
+        let _ = std::fs::remove_dir(dir.join("mise-nope"));
+    }
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()

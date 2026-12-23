@@ -3,7 +3,7 @@ name = "meld"
 version = "0.2.7"
 edition = "2021"
 description = "Local, reversible, account-aware sync for Claude Code desktop sessions"
-license = "MIT"
+license-file = "LICENSE"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

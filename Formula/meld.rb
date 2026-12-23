@@ -8,7 +8,7 @@ class Meld < Formula
   desc "Merge Claude Code sessions across accounts - safely, locally, reversibly"
   homepage "https://github.com/siddhjagani/meld"
   version "0.1.0"
-  license "MIT"
+  license :cannot_represent # LicenseRef-MITNC-1.0, see LICENSE
 
   on_macos do
     if Hardware::CPU.arm?

@@ -161,9 +161,9 @@ organization.
 
 ## Undo a sync
 
-Before meld writes anything, it saves a snapshot: of all your session
-folders, or — when full sync replaces or deletes files — of exactly those
-files. To go back:
+Before meld writes anything, it saves a snapshot of exactly the files it is
+about to replace or delete. Copying a conversation into an account that lacks
+it replaces nothing, so that snapshot is empty. To go back:
 
 ```bash
 meld restore              # undo the most recent change

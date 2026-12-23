@@ -25,10 +25,11 @@ Read `context.md` first for current state and decisions.
    agreement is never deleted by a propagated deletion.
 3. Every write is temp-file + fsync + rename (`.meld-tmp` suffix — the
    watcher ignores that suffix to avoid feedback loops).
-4. `meld sync` snapshots before its first write unless `--no-backup`: all
-   trees for a copy-only sync, or exactly the files it replaces or deletes
-   when full sync is on. A restore snapshots the files it replaces or
-   removes first, so it can be undone.
+4. `meld sync` snapshots before its first write unless `--no-backup`:
+   exactly the files it replaces or deletes (copies only add files, so a
+   copy-only sync leaves an empty snapshot). A cycle whose plan is moot
+   (every target already written) takes none. A restore snapshots the files
+   it replaces or removes first, so it can be undone.
 5. Content decides identity, not folder names. The sync key is the chat's
    file name (`local_<chat>.json`): every org folder of every account gets
    every chat. Org folders are UUID-named dirs under an account (the app's
@@ -50,7 +51,7 @@ Read `context.md` first for current state and decisions.
   collect `deleted_*` markers; reuses hashes when size+mtime unchanged) →
   `diff` (copy / update / delete plan) → `sync` (apply). Other files in the
   trees (e.g. `scheduled-tasks.json`) are per-account and never synced.
-- Full snapshots (`meld backup`, copy-only syncs; name ends `-full`) have their
+- Full snapshots (`meld backup` only; name ends `-full`) have their
   own cap `max_full_snapshots`; per-file snapshots use `max_snapshots`.
 - `service` installs `meld watch` as the `com.meld.watch` LaunchAgent (macOS),
   or on Windows as an `HKCU\...\Run` entry starting `conhost --headless meld

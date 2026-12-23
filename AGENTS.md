@@ -12,7 +12,8 @@ Read `context.md` first for current state and decisions.
    hash = conflict, surfaced to the user, both variants kept.
 3. Every write is temp-file + fsync + rename (`.meld-tmp` suffix — the
    watcher ignores that suffix to avoid feedback loops).
-4. `meld sync` snapshots all trees before its first write unless `--no-backup`.
+4. `meld sync` snapshots the files it replaces or deletes before its first
+   write unless `--no-backup` (empty for a copy-only sync).
 5. Content decides identity, not folder names. The sync key is the path
    relative to the account root; equality is sha256.
 6. Never decrypt Codex's OAuth token or read Keychain secrets to show

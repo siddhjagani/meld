@@ -1,6 +1,5 @@
 use crate::backup;
 use crate::config::Config;
-use crate::discover;
 use crate::diff::DiffReport;
 use crate::errors::Result;
 use crate::logging;
@@ -26,8 +25,9 @@ pub struct SyncOutcome {
 ///
 /// Safety invariants:
 /// - a snapshot is saved to ~/.meld/backups before the first write (unless
-///   `no_backup`): every file that is replaced or removed, or all trees for
-///   a copy-only sync, so `meld restore` undoes it
+///   `no_backup`) holding every file that is replaced or removed, so
+///   `meld restore` undoes it; copies replace nothing, so a copy-only sync
+///   saves an empty one
 /// - a target that changed since the scan is skipped, not clobbered; the
 ///   next sync looks at it again
 /// - writes are temp-file + fsync + rename, so a crash can't leave a
@@ -68,8 +68,9 @@ pub fn apply(cfg: &Config, report: &DiffReport, dry_run: bool, no_backup: bool) 
     }
 
     // Updates and deletes replace or remove files, so exactly those targets
-    // are backed up (small, frequent under full sync). A copy-only sync
-    // keeps the full snapshot of every tree.
+    // are backed up. Copies only add files, so a copy-only sync saves an
+    // empty snapshot: `meld restore` then puts nothing back, rather than
+    // rolling back to an older sync's snapshot.
     let at_risk: Vec<PathBuf> = report
         .updates
         .iter()
@@ -77,12 +78,7 @@ pub fn apply(cfg: &Config, report: &DiffReport, dry_run: bool, no_backup: bool) 
         .chain(report.deletes.iter().map(|d| d.target.file_path.clone()))
         .collect();
     if !no_backup {
-        out.snapshot = Some(if at_risk.is_empty() {
-            logging::info("Saving a backup of your sessions first...");
-            backup::snapshot(cfg, &discover::discover_account_roots(cfg)?)?
-        } else {
-            backup::snapshot_files(cfg, &at_risk, None)?
-        });
+        out.snapshot = Some(backup::snapshot_files(cfg, &at_risk, None)?);
     }
 
     for c in &report.copies {

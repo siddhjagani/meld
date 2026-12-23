@@ -753,3 +753,45 @@ fn a_plan_made_moot_by_writes_takes_no_backup() {
     assert!(out.snapshot.is_none(), "no 2000-file backup for nothing");
     assert!(backup::list_snapshots(&cfg).unwrap().is_empty());
 }
+
+// ---- what a sync backs up ----
+
+#[test]
+fn a_conversation_being_written_takes_no_backup() {
+    let tmp = TempDir::new().unwrap();
+    let state = TempDir::new().unwrap();
+    let root = tmp.path();
+    write_session(root, "acct-a", ORG_TEAM, "x", r#"{"sessionId":"x"}"#);
+    write_session(root, "acct-b", ORG_MAX, "x", r#"{"sessionId":"x"}"#);
+    let cfg = test_config(root, state.path());
+    // Claude is saving x in acct-a right now: the scan skips that copy, so the
+    // plan copies x into acct-a, which already has it.
+    fs::write(chat_at(root, "acct-a", ORG_TEAM, "x"), r#"{"sessionId":"x","v":2}"#).unwrap();
+    let report = diff::compute(&scan_all(&cfg), cfg.policy());
+    assert_eq!(report.copies.len(), 1);
+    let out = sync::apply(&cfg, &report, false, false).unwrap();
+    assert_eq!(out.copied, 0);
+    assert!(out.snapshot.is_none(), "no backup while the conversation is being written");
+    assert!(backup::list_snapshots(&cfg).unwrap().is_empty());
+}
+
+#[test]
+fn a_copy_only_sync_backs_up_no_session_trees() {
+    let tmp = TempDir::new().unwrap();
+    let state = TempDir::new().unwrap();
+    let root = tmp.path();
+    write_session(root, "acct-a", ORG_TEAM, "x", r#"{"sessionId":"x"}"#);
+    write_session(root, "acct-b", ORG_MAX, "y", r#"{"sessionId":"y"}"#);
+    let cfg = test_config(root, state.path());
+
+    let out = sync_all(&cfg);
+    assert_eq!(out.copied, 2);
+    // Copies replace nothing, so the snapshot holds nothing.
+    let snap = out.snapshot.expect("the sync still leaves a snapshot to restore");
+    assert!(!snap.to_string_lossy().ends_with("-full"));
+    assert!(fs::read_dir(&snap).unwrap().next().is_none());
+    // Restoring it puts nothing back and keeps the copies.
+    assert_eq!(restore::restore(&cfg, None, false).unwrap(), 0);
+    assert!(chat_at(root, "acct-b", ORG_MAX, "x").exists());
+    assert!(chat_at(root, "acct-a", ORG_TEAM, "y").exists());
+}
